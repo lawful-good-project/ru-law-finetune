@@ -7,7 +7,7 @@ OUT ?= $(CURDIR)/out
 MODELS ?= $(CURDIR)/models
 DOCKER_ARGS = --gpus all -v $(OUT):/out -v $(MODELS):/models
 
-.PHONY: help build push smoke train eval merge shell clean
+.PHONY: help build push smoke train eval abtest merge shell clean
 
 help:
 	@echo "make build   — собрать образ локально"
@@ -15,6 +15,7 @@ help:
 	@echo "make smoke   — быстрый прогон на Qwen3-0.6B"
 	@echo "make train   — полное дообучение (параметры по умолчанию)"
 	@echo "make eval    — оценка готового адаптера"
+	@echo "make abtest  — A/B: базовая модель против дообученной"
 	@echo "make merge   — слияние адаптера с базой"
 	@echo "make shell   — оболочка в контейнере"
 
@@ -33,6 +34,10 @@ train:
 
 eval:
 	docker run --rm $(DOCKER_ARGS) $(IMAGE) eval --adapter-dir /out/qwen3-8b-rulaw-lora $(EVAL_ARGS)
+
+abtest:
+	docker run --rm $(DOCKER_ARGS) $(IMAGE) abtest \
+		--adapter-dir /out/qwen3-8b-rulaw-lora --out-dir /out/ab $(AB_ARGS)
 
 merge:
 	docker run --rm -v $(OUT):/out -v $(MODELS):/models $(IMAGE) merge \

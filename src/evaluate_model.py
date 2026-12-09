@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Оценка дообученной модели на проверочном наборе после даты отсечки.
+"""Оценка модели на проверочном наборе после даты отсечки.
 
-Считаются: доля разборчивых JSON-ответов, точность/полнота/F1 по признаку
-«норма будет изменена», F1 по типам изменений и MAE по сроку правки.
-Сравнение ведётся с константным и эвристическим базовыми предикторами.
+Модуль даёт переиспользуемые функции: загрузку модели (с адаптером и без),
+генерацию ответов и подсчёт метрик. Их использует и обычная оценка, и A/B-тест.
 
 GNU General Public License v3.0
 """
@@ -25,7 +24,8 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("evaluate")
 
 
-def _load(base_model: str, adapter_dir: Optional[str]):
+def load_model(base_model: str, adapter_dir: Optional[str] = None):
+    """Загружает базовую модель (4-бит на GPU) и, если задан, адаптер."""
     kwargs = {"trust_remote_code": True, "device_map": "auto"}
     if torch.cuda.is_available():
         kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -47,8 +47,10 @@ def _load(base_model: str, adapter_dir: Optional[str]):
     return model, tok
 
 
-def _generate(model, tok, rows, max_length: int, batch_size: int = 4):
-    outputs = []
+def predict(model, tok, rows, max_length: int = 2048, batch_size: int = 4,
+            max_new_tokens: int = 96):
+    """Генерирует ответы и возвращает (разобранные словари, сырые тексты)."""
+    parsed, raw = [], []
     for start in range(0, len(rows), batch_size):
         chunk = rows[start:start + batch_size]
         texts = []
@@ -65,14 +67,18 @@ def _generate(model, tok, rows, max_length: int, batch_size: int = 4):
         enc = tok(texts, return_tensors="pt", padding=True,
                   truncation=True, max_length=max_length).to(model.device)
         with torch.no_grad():
-            generated = model.generate(
-                **enc, max_new_tokens=96, do_sample=False,
-                pad_token_id=tok.pad_token_id)
+            generated = model.generate(**enc, max_new_tokens=max_new_tokens,
+                                       do_sample=False,
+                                       pad_token_id=tok.pad_token_id)
         new_tokens = generated[:, enc["input_ids"].shape[1]:]
         for ids in new_tokens:
-            outputs.append(tok.decode(ids, skip_special_tokens=True))
-        log.info("оценено %d / %d", min(start + batch_size, len(rows)), len(rows))
-    return outputs
+            text = tok.decode(ids, skip_special_tokens=True)
+            raw.append(text)
+            parsed.append(parse_answer(text))
+        if (start // batch_size) % 20 == 0:
+            log.info("сгенерировано %d / %d", min(start + batch_size, len(rows)),
+                     len(rows))
+    return parsed, raw
 
 
 def _f1(tp: int, fp: int, fn: int) -> float:
@@ -83,19 +89,20 @@ def _f1(tp: int, fp: int, fn: int) -> float:
     return 2 * precision * recall / max(precision + recall, 1e-9)
 
 
-def compute_metrics(rows, answers) -> dict:
+def compute_metrics(rows, parsed) -> dict:
+    """Метрики по уже разобранным ответам модели."""
     y_true = np.array([bool(r["will_change"]) for r in rows])
-    parsed = [parse_answer(a) for a in answers]
     y_pred = np.array([bool(p.get("will_change")) for p in parsed])
+    n = max(len(y_true), 1)
     parse_rate = float(np.mean([bool(p) for p in parsed]))
 
     tp = int(((y_true == 1) & (y_pred == 1)).sum())
     fp = int(((y_true == 0) & (y_pred == 1)).sum())
     fn = int(((y_true == 1) & (y_pred == 0)).sum())
     tn = int(((y_true == 0) & (y_pred == 0)).sum())
-    n = max(len(y_true), 1)
     precision = tp / max(tp + fp, 1)
     recall = tp / max(tp + fn, 1)
+
     metrics = {
         "rows": int(n),
         "positive_rate_true": round(float(y_true.mean()), 4),
@@ -108,19 +115,16 @@ def compute_metrics(rows, answers) -> dict:
         "confusion": {"tp": tp, "fp": fp, "fn": fn, "tn": tn},
     }
     metrics["baseline_all_negative"] = {
-        "accuracy": round(1 - float(y_true.mean()), 4),
-        "f1": 0.0,
-    }
+        "accuracy": round(1 - float(y_true.mean()), 4), "f1": 0.0}
     age = np.array([float(r.get("age_months") or 0) for r in rows])
-    rule_pred = age > 24
+    rule = age > 24
     metrics["baseline_age_rule"] = {
-        "accuracy": round(float((rule_pred == y_true).mean()), 4),
-        "f1": round(_f1(int(((y_true == 1) & rule_pred).sum()),
-                        int(((y_true == 0) & rule_pred).sum()),
-                        int(((y_true == 1) & ~rule_pred).sum())), 4),
+        "accuracy": round(float((rule == y_true).mean()), 4),
+        "f1": round(_f1(int(((y_true == 1) & rule).sum()),
+                        int(((y_true == 0) & rule).sum()),
+                        int(((y_true == 1) & ~rule).sum())), 4),
     }
 
-    # типы изменений — micro-F1 по положительным примерам
     tp_t = fp_t = fn_t = 0
     month_errors = []
     for row, pred in zip(rows, parsed):
@@ -147,14 +151,13 @@ def evaluate(base_model: str, adapter_dir: Optional[str] = None,
              batch_size: int = 4) -> dict:
     df = data.load_holdout(max_samples, seed, holdout_file)
     rows = df.to_dict("records")
-    model, tok = _load(base_model, adapter_dir)
-    answers = _generate(model, tok, rows, max_length, batch_size)
-    metrics = compute_metrics(rows, answers)
+    model, tok = load_model(base_model, adapter_dir)
+    parsed, raw = predict(model, tok, rows, max_length, batch_size)
+    metrics = compute_metrics(rows, parsed)
     metrics["holdout"] = data.describe(df)
     metrics["samples"] = [
-        {"text": r["text"][:200], "true": bool(r["will_change"]),
-         "answer": a[:300]}
-        for r, a in zip(rows[:5], answers[:5])
+        {"text": r["text"][:200], "true": bool(r["will_change"]), "answer": a[:300]}
+        for r, a in zip(rows[:5], raw[:5])
     ]
     return metrics
 

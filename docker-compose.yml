@@ -31,6 +31,18 @@ services:
     shm_size: "4gb"
     restart: "no"
 
+  abtest:
+    image: ghcr.io/lawful-good-project/ru-law-finetune:latest
+    command: abtest --adapter-dir /out/qwen3-8b-rulaw-lora --out-dir /out/ab
+    gpus: all
+    volumes:
+      - ./out:/out
+      - ./models:/models
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+    shm_size: "8gb"
+    restart: "no"
+
   eval:
     image: ghcr.io/lawful-good-project/ru-law-finetune:latest
     command: eval --adapter-dir /out/qwen3-8b-rulaw-lora

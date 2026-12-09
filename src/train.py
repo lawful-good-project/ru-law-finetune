@@ -22,7 +22,7 @@ from transformers import (AutoModelForCausalLM, AutoTokenizer,
                           BitsAndBytesConfig, TrainingArguments)
 
 import data
-from evaluate_model import evaluate
+from abtest import run_ab_test
 from prompts import build_messages
 
 logging.basicConfig(level=logging.INFO,
@@ -54,7 +54,8 @@ def parse_args(argv=None):
     p.add_argument("--allow-cpu", action="store_true")
     p.add_argument("--smoke", action="store_true",
                    help="быстрый прогон: 200 примеров, 20 шагов")
-    p.add_argument("--skip-eval", action="store_true")
+    p.add_argument("--skip-eval", action="store_true",
+                   help="не запускать A/B-тест после обучения")
     p.add_argument("--dry-run", action="store_true",
                    help="собрать данные, модель и тренер, но не обучать")
     p.add_argument("--push-to-repo", default=os.environ.get("PUSH_TO_REPO", ""))
@@ -211,31 +212,34 @@ def main(argv=None):
                "train": data.describe(train_df)}
 
     if not args.skip_eval:
-        # освобождаем память: оценка загружает модель заново
+        # освобождаем память: A/B загружает модели заново
         del trainer, model
         import gc
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        metrics = evaluate(
+
+        log.info("запускаю A/B-тест: базовая модель против дообученной")
+        report = run_ab_test(
             base_model=args.model,
             adapter_dir=str(out),
             max_samples=args.eval_samples,
             max_length=args.max_length,
             holdout_file=args.holdout_file,
             seed=args.seed,
+            batch_size=args.per_device_batch,
+            out_dir=str(out / "ab"),
         )
-        summary["holdout"] = metrics
+        summary["ab"] = {"a": report["a"], "b": report["b"],
+                         "comparison": report["comparison"]}
         (out / "metrics.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-        log.info("метрики на проверочном наборе:\n%s",
-                 json.dumps(metrics, ensure_ascii=False, indent=2))
-        base_f1 = max(metrics.get("baseline_all_negative", {}).get("f1", 0.0),
-                      metrics.get("baseline_age_rule", {}).get("f1", 0.0))
-        if metrics["f1"] <= base_f1:
-            log.warning("F1 модели (%.3f) не выше базовой линии (%.3f) — "
-                        "проверьте данные и число шагов обучения",
-                        metrics["f1"], base_f1)
+        cmp_ = report["comparison"]
+        log.info("A/B: F1 база %.4f → дообученная %.4f (%+.4f), p=%.3g, %s",
+                 cmp_["f1_a"], cmp_["f1_b"], cmp_["f1_delta"],
+                 cmp_["mcnemar"]["p_value"], cmp_["verdict"])
+        if not cmp_["significant"] and cmp_["f1_delta"] <= 0:
+            log.warning("A/B не показал улучшения: %s", cmp_["verdict"])
 
     token = os.environ.get(args.hf_token_env, "")
     if args.push_to_repo:
