@@ -2,8 +2,9 @@
 
 [![Build and publish container image](https://github.com/lawful-good-project/ru-law-finetune/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/lawful-good-project/ru-law-finetune/actions/workflows/docker-publish.yml)
 
-Образ: `ghcr.io/lawful-good-project/ru-law-finetune:latest`
-(публичный, digest `sha256:aaea6d3c17e4…` для сборки `ae7610b`).
+Образ: `ghcr.io/lawful-good-project/ru-law-finetune:latest` — публичный,
+доступен анонимно. Актуальный digest печатается в логе сборки (шаг
+`Image digest`) и на странице пакета в GHCR.
 
 Дообучение **Qwen3-8B** на датасете **Norm Change RU** (какие нормы российского
 законодательства будут изменены) и проверка на временном holdout после даты
