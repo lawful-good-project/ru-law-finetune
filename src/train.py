@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """QLoRA-дообучение Qwen3-8B на датасете Norm Change RU.
 
 Схема: 4-битная квантизация NF4 + LoRA по всем линейным слоям, обучение на
@@ -197,6 +198,12 @@ def main(argv=None):
                "train": data.describe(train_df)}
 
     if not args.skip_eval:
+        # освобождаем память: оценка загружает модель заново
+        del trainer, model
+        import gc
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         metrics = evaluate(
             base_model=args.model,
             adapter_dir=str(out),
@@ -210,6 +217,12 @@ def main(argv=None):
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("метрики на проверочном наборе:\n%s",
                  json.dumps(metrics, ensure_ascii=False, indent=2))
+        base_f1 = max(metrics.get("baseline_all_negative", {}).get("f1", 0.0),
+                      metrics.get("baseline_age_rule", {}).get("f1", 0.0))
+        if metrics["f1"] <= base_f1:
+            log.warning("F1 модели (%.3f) не выше базовой линии (%.3f) — "
+                        "проверьте данные и число шагов обучения",
+                        metrics["f1"], base_f1)
 
     token = os.environ.get(args.hf_token_env, "")
     if args.push_to_repo:

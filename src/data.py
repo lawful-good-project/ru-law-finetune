@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Загрузка и подготовка датасетов Norm Change RU."""
 from __future__ import annotations
 

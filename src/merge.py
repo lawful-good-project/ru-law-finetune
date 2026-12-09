@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Слияние LoRA-адаптера с базовой моделью и публикация полных весов.
 
 GNU General Public License v3.0

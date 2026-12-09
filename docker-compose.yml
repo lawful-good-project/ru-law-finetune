@@ -1,0 +1,44 @@
+# ru-law-finetune — запуск конвейера одной командой.
+# GNU General Public License v3.0
+#
+#   docker compose run --rm train
+#   docker compose run --rm smoke
+#
+# Требуется NVIDIA Container Toolkit и переменная HF_TOKEN для публикации.
+
+services:
+  train:
+    image: ghcr.io/lawful-good-project/ru-law-finetune:latest
+    command: train
+    gpus: all
+    volumes:
+      - ./out:/out
+      - ./models:/models
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+      - PUSH_TO_REPO=${PUSH_TO_REPO:-}
+      - BASE_MODEL=${BASE_MODEL:-Qwen/Qwen3-8B}
+    shm_size: "8gb"
+    restart: "no"
+
+  smoke:
+    image: ghcr.io/lawful-good-project/ru-law-finetune:latest
+    command: smoke
+    gpus: all
+    volumes:
+      - ./out:/out
+      - ./models:/models
+    shm_size: "4gb"
+    restart: "no"
+
+  eval:
+    image: ghcr.io/lawful-good-project/ru-law-finetune:latest
+    command: eval --adapter-dir /out/qwen3-8b-rulaw-lora
+    gpus: all
+    volumes:
+      - ./out:/out
+      - ./models:/models
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+    shm_size: "8gb"
+    restart: "no"
