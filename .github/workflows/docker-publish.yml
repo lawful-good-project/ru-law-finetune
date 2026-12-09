@@ -1,0 +1,74 @@
+name: Build and publish container image
+
+# Собирает образ и публикует его в GHCR, затем проверяет, что образ запускается.
+# GNU General Public License v3.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "requirements.txt"
+      - "src/**"
+      - "docker/**"
+      - "Makefile"
+      - "model_card.md"
+      - ".github/workflows/docker-publish.yml"
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          df -h /
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the published image
+        run: |
+          docker run --rm "${{ env.IMAGE }}:latest" help
+          docker run --rm "${{ env.IMAGE }}:latest" shell -c \
+            "python -c 'import torch, transformers, peft, trl, datasets; \
+             print(\"torch\", torch.__version__); \
+             print(\"transformers\", transformers.__version__); \
+             print(\"peft\", peft.__version__); \
+             print(\"trl\", trl.__version__); \
+             print(\"datasets\", datasets.__version__)'"
+
+      - name: Image digest
+        run: echo "Опубликован ${{ env.IMAGE }}:latest" >> $GITHUB_STEP_SUMMARY

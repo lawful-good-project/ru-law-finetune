@@ -1,0 +1,7 @@
+﻿.git
+out/
+models/
+*.pyc
+__pycache__/
+.venv/
+EOF_MARKER

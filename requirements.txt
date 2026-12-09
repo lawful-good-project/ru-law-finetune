@@ -1,0 +1,14 @@
+# Зависимости конвейера. Версии зафиксированы в пределах совместимости:
+# Qwen3 требует transformers >= 4.51, QLoRA — bitsandbytes >= 0.45.
+transformers>=4.51.0,<4.54.0
+trl>=0.16.0,<0.20.0
+peft>=0.14.0,<0.18.0
+accelerate>=1.4.0,<1.8.0
+bitsandbytes>=0.45.0,<0.48.0
+datasets>=3.2.0,<4.0.0
+huggingface_hub>=0.30.0,<1.1.0
+safetensors>=0.4.5
+scikit-learn>=1.4.0
+pandas>=2.2.0
+pyarrow>=17.0.0
+numpy<2.3
