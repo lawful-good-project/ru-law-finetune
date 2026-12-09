@@ -55,6 +55,8 @@ def parse_args(argv=None):
     p.add_argument("--smoke", action="store_true",
                    help="быстрый прогон: 200 примеров, 20 шагов")
     p.add_argument("--skip-eval", action="store_true")
+    p.add_argument("--dry-run", action="store_true",
+                   help="собрать данные, модель и тренер, но не обучать")
     p.add_argument("--push-to-repo", default=os.environ.get("PUSH_TO_REPO", ""))
     p.add_argument("--hf-token-env", default="HF_TOKEN")
     p.add_argument("--train-file", default=None, help="локальный parquet вместо HF")
@@ -187,6 +189,17 @@ def main(argv=None):
     except TypeError:
         trainer = trainer_cls(model=model, args=sft_config, train_dataset=ds,
                               tokenizer=tokenizer)
+
+    if args.dry_run:
+        log.info("dry-run: данные, модель и тренер собраны успешно; обучение "
+                 "не запускается")
+        print("RESULT " + json.dumps({"dry_run": True,
+                                      "train_examples": len(ds),
+                                      "trainable_params": int(
+                                          sum(p.numel() for p in
+                                              model.parameters()
+                                              if p.requires_grad))}))
+        return 0
 
     trainer.train()
     trainer.save_model(str(out))
