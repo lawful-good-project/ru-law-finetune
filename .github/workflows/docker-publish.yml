@@ -1,6 +1,7 @@
 name: Build and publish container image
 
-# Собирает образ и публикует его в GHCR, затем проверяет, что образ запускается.
+# Собирает образ и публикует его в GHCR, затем проверяет, что образ запускается
+# и что внутри него работают CLI и загрузка датасета.
 # GNU General Public License v3.0
 
 on:
@@ -62,13 +63,13 @@ jobs:
       - name: Smoke test the published image
         run: |
           docker run --rm "${{ env.IMAGE }}:latest" help
-          docker run --rm "${{ env.IMAGE }}:latest" shell -c \
-            "python -c 'import torch, transformers, peft, trl, datasets; \
-             print(\"torch\", torch.__version__); \
-             print(\"transformers\", transformers.__version__); \
-             print(\"peft\", peft.__version__); \
-             print(\"trl\", trl.__version__); \
-             print(\"datasets\", datasets.__version__)'"
+          docker run --rm "${{ env.IMAGE }}:latest" shell -c "python -c 'import torch, transformers, peft, trl, datasets, bitsandbytes; print(\"torch\", torch.__version__); print(\"transformers\", transformers.__version__); print(\"peft\", peft.__version__); print(\"trl\", trl.__version__); print(\"datasets\", datasets.__version__)'"
+
+      - name: Check CLI and dataset loading inside the image
+        run: |
+          docker run --rm "${{ env.IMAGE }}:latest" train --help > /dev/null
+          docker run --rm "${{ env.IMAGE }}:latest" eval --help > /dev/null
+          docker run --rm -v "$PWD/models:/models" "${{ env.IMAGE }}:latest" shell -c "python -c 'import data; df = data.load_train(60, seed=1); print(data.describe(df))'"
 
       - name: Image digest
         run: echo "Опубликован ${{ env.IMAGE }}:latest" >> $GITHUB_STEP_SUMMARY
