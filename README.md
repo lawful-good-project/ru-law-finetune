@@ -1,5 +1,10 @@
 # ru-law-finetune
 
+[![Build and publish container image](https://github.com/lawful-good-project/ru-law-finetune/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/lawful-good-project/ru-law-finetune/actions/workflows/docker-publish.yml)
+
+Образ: `ghcr.io/lawful-good-project/ru-law-finetune:latest`
+(публичный, digest `sha256:aaea6d3c17e4…` для сборки `ae7610b`).
+
 Дообучение **Qwen3-8B** на датасете **Norm Change RU** (какие нормы российского
 законодательства будут изменены) и проверка на временном holdout после даты
 отсечки. Всё в одном контейнере: зависимости, код обучения, оценка, слияние
@@ -100,6 +105,18 @@ make smoke            # проверка на GPU
 
 Образ публикуется автоматически в GHCR при пуше в `main`
 (`.github/workflows/docker-publish.yml`).
+
+## Что проверено автоматически
+
+Сборка запускает внутри готового образа:
+
+1. `help` и импорт `torch, transformers, peft, trl, datasets, bitsandbytes`;
+2. `train --help`, `eval --help`;
+3. загрузку датасета с Hugging Face (`data.load_train(60)`);
+4. полный путь обучения в режиме `--dry-run` на Qwen3-0.6B: токенизатор,
+   модель, LoRA (10 092 544 обучаемых параметра), `SFTConfig`, `SFTTrainer`.
+
+Фактическое дообучение 8B требует GPU и выполняется на стороне пользователя.
 
 ## Лицензия
 
